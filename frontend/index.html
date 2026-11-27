@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Autószerviz Időpontfoglaló</title>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; color: #333; max-width: 850px; margin: 40px auto; padding: 0 20px; }
+        h1 { color: #1e293b; border-bottom: 3px solid #2563eb; padding-bottom: 10px; }
+        .card { background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); margin-bottom: 24px; }
+        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        label { display: block; font-weight: 600; margin-bottom: 5px; font-size: 0.9rem; }
+        input, select { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+        button { background: #2563eb; color: #fff; border: none; padding: 12px 20px; border-radius: 6px; cursor: pointer; font-weight: 600; margin-top: 15px; }
+        button:hover { background: #1d4ed8; }
+        button.delete-btn { background: #dc2626; padding: 6px 12px; margin-top: 0; font-size: 0.85rem; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { text-align: left; padding: 12px; border-bottom: 1px solid #e2e8f0; }
+        th { background: #f8fafc; color: #475569; }
+        .badge { background: #e0f2fe; color: #0369a1; padding: 4px 8px; border-radius: 4px; font-size: 0.85rem; font-weight: 600; }
+        .status-bar { font-size: 0.85rem; color: #64748b; text-align: right; }
+    </style>
+</head>
+<body>
+    <h1>Autószerviz Időpontfoglaló</h1>
+    <div class="card">
+        <h3>Új szervizidőpont rögzítése</h3>
+        <form id="bookingForm">
+            <div class="form-grid">
+                <div>
+                    <label for="customer_name">Ügyfél neve</label>
+                    <input type="text" id="customer_name" placeholder="Pl. Kovács János" required>
+                </div>
+                <div>
+                    <label for="license_plate">Rendszám</label>
+                    <input type="text" id="license_plate" placeholder="Pl. AA-BB-123" required>
+                </div>
+                <div>
+                    <label for="service_type">Szolgáltatás típusa</label>
+                    <select id="service_type">
+                        <option value="Olajcsere és szűrők">Olajcsere és szűrők</option>
+                        <option value="Műszaki vizsgára felkészítés">Műszaki vizsgára felkészítés</option>
+                        <option value="Fékrendszer javítás">Fékrendszer javítás</option>
+                        <option value="Gumiabroncs csere">Gumiabroncs csere</option>
+                        <option value="Hibakód olvasás / Diagnosztika">Hibakód olvasás / Diagnosztika</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="appointment_date">Kívánt dátum</label>
+                    <input type="date" id="appointment_date" required>
+                </div>
+            </div>
+            <button type="submit">Időpont lefoglalása</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h3>Rögzített foglalások</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Dátum</th>
+                    <th>Ügyfél</th>
+                    <th>Rendszám</th>
+                    <th>Munka típusa</th>
+                    <th>Művelet</th>
+                </tr>
+            </thead>
+            <tbody id="appointmentsList"></tbody>
+        </table>
+        <p class="status-bar" id="backendInfo"></p>
+    </div>
+
+    <script>
+        async function loadAppointments() {
+            const res = await fetch('/api/appointments');
+            const data = await res.json();
+            const tbody = document.getElementById('appointmentsList');
+            tbody.innerHTML = '';
+            data.forEach(item => {
+                tbody.innerHTML += `
+                    <tr>
+                        <td><strong>${item.appointment_date}</strong></td>
+                        <td>${item.customer_name}</td>
+                        <td><span class="badge">${item.license_plate}</span></td>
+                        <td>${item.service_type}</td>
+                        <td><button class="delete-btn" onclick="deleteAppointment(${item.id})">Törlés</button></td>
+                    </tr>
+                `;
+            });
+            const healthRes = await fetch('/api/health');
+            const health = await healthRes.json();
+            document.getElementById('backendInfo').innerText = `Kiszolgáló backend konténer ID: ${health.container}`;
+        }
+
+        document.getElementById('bookingForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                customer_name: document.getElementById('customer_name').value,
+                license_plate: document.getElementById('license_plate').value,
+                service_type: document.getElementById('service_type').value,
+                appointment_date: document.getElementById('appointment_date').value
+            };
+            await fetch('/api/appointments', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            e.target.reset();
+            loadAppointments();
+        });
+
+        async function deleteAppointment(id) {
+            await fetch(`/api/appointments/${id}`, { method: 'DELETE' });
+            loadAppointments();
+        }
+
+        loadAppointments();
+    </script>
+</body>
+</html>

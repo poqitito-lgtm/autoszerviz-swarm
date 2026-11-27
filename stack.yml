@@ -1,0 +1,83 @@
+version: "3.8"
+
+services:
+  frontend:
+    image: poqitito/autoszerviz-frontend:1.1
+    ports:
+      - "8080:80"
+    networks:
+      - szerviz-net
+    depends_on:
+      - backend
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  backend:
+    image: poqitito/autoszerviz-backend:1.0
+    environment:
+      DB_HOST: db
+      DB_NAME: autoszerviz
+      DB_USER: szerviz_user
+      DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    networks:
+      - szerviz-net
+    depends_on:
+      - db
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  db:
+    image: postgres:16.3-alpine
+    environment:
+      POSTGRES_DB: autoszerviz
+      POSTGRES_USER: szerviz_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    networks:
+      - szerviz-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U szerviz_user -d autoszerviz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+
+networks:
+  szerviz-net:
+    driver: overlay
+
+volumes:
+  db_data:
+
+secrets:
+  db_password:
+    external: true
