@@ -1,83 +1,118 @@
+# A Docker Compose / Swarm fájl formátumának verziója (3.8-as séma)
 version: "3.8"
 
+# Az alkalmazást alkotó mikroszolgáltatások definíciója
 services:
+  # 1. FRONTEND SZOLGÁLTATÁS (Nginx webszerver és reverse proxy)
   frontend:
+    # A Docker Hubról letöltendő egyedi frontend image és verziója
     image: poqitito/autoszerviz-frontend:1.1
+    # Port-hozzárendelés: a gazdagép 8080-as portját irányítja a konténer 80-as portjára
+    # Kívülről kizárólag ez a port érhető el
     ports:
       - "8080:80"
+    # Csatlakozás a belső, izolált virtuális hálózathoz
     networks:
       - szerviz-net
+    # Indítási sorrend jelzése (Swarm módban tájékoztató jellegű, a valós függőséget a healthcheck kezeli)
     depends_on:
       - backend
+    # Konténer egészségügyi állapotának rendszeres ellenőrzése
     healthcheck:
+      # Ellenőrzi, hogy az Nginx válaszol-e a helyi 80-as porton
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
+      interval: 15s      # 15 másodpercenként fut le az ellenőrzés
+      timeout: 5s        # Maximum 5 másodpercet vár a válaszra
+      retries: 3         # 3 sikertelen próba után minősül hibásnak (unhealthy)
+    # Docker Swarm specifikus futtatási és orchestrációs beállítások
     deploy:
-      replicas: 1
-      restart_policy:
-        condition: on-failure
-        delay: 5s
-        max_attempts: 3
+      replicas: 1        # 1 példányban fut
+      restart_policy:    # Újraindítási szabályzat hiba esetén
+        condition: on-failure  # Csak hibakóddal történő leálláskor indítja újra
+        delay: 5s              # 5 másodpercet vár az újraindítás előtt
+        max_attempts: 3        # Maximum 3 alkalommal próbálkozik újra
 
+  # 2. BACKEND SZOLGÁLTATÁS (Python Flask + Gunicorn REST API)
   backend:
+    # A Docker Hubról letöltendő egyedi backend image és verziója
     image: poqitito/autoszerviz-backend:1.0
+    # Környezeti változók az adatbázis-kapcsolat konfigurálásához
     environment:
-      DB_HOST: db
-      DB_NAME: autoszerviz
-      DB_USER: szerviz_user
-      DB_PASSWORD_FILE: /run/secrets/db_password
+      DB_HOST: db                              # Az adatbázis szolgáltatás belső DNS-neve
+      DB_NAME: autoszerviz                     # A használt adatbázis neve
+      DB_USER: szerviz_user                    # Adatbázis-felhasználónév
+      DB_PASSWORD_FILE: /run/secrets/db_password  # A jelszót tartalmazó secret fájl elérési útja
+    # A külsőleg létrehozott Docker Secret csatolása a konténerbe (memóriában, titkosítva)
     secrets:
       - db_password
+    # Csatlakozás ugyanarra a belső hálózatra, ahol a frontend és az adatbázis is van
     networks:
       - szerviz-net
     depends_on:
       - db
+    # Alkalmazásszintű állapotellenőrzés a /api/health végponton keresztül
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/health')"]
       interval: 15s
       timeout: 5s
       retries: 3
     deploy:
+      # Vízszintes skálázás: alapértelmezetten 2 példányban fut (terheléselosztással)
       replicas: 2
       restart_policy:
         condition: on-failure
         delay: 5s
         max_attempts: 3
 
+  # 3. ADATBÁZIS SZOLGÁLTATÁS (PostgreSQL relációs adatbázis)
   db:
+    # Hivatalos, kisméretű Alpine-alapú PostgreSQL 16.3 image
     image: postgres:16.3-alpine
+    # A PostgreSQL konténer inicializálásához szükséges környezeti változók
     environment:
       POSTGRES_DB: autoszerviz
       POSTGRES_USER: szerviz_user
+      # A jelszó biztonságos beolvasása fájlból (nem kerül plain text jelszó a YAML-be)
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     secrets:
       - db_password
+    # Tartós adattárolás: a konténer adatkönyvtárát egy névvel ellátott Docker volume-ba csatolja
+    # Így a konténer újraindításakor vagy törlésekor sem vesznek el a foglalási adatok
     volumes:
       - db_data:/var/lib/postgresql/data
     networks:
       - szerviz-net
+    # Adatbázis készenléti állapotának ellenőrzése a beépített pg_isready eszközzel
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U szerviz_user -d autoszerviz"]
       interval: 10s
       timeout: 5s
       retries: 5
     deploy:
-      replicas: 1
+      replicas: 1        # Az adatbázisból 1 példány fut az adatkonzisztencia miatt
       placement:
+        # Elhelyezési megkötés: biztosítja, hogy az adatbázis mindig a manager node-on fusson,
+        # ahol a helyi perzisztens volume (db_data) is található
         constraints:
           - node.role == manager
       restart_policy:
         condition: on-failure
 
+# HÁLÓZATOK DEFINÍCIÓJA
 networks:
   szerviz-net:
+    # Overlay hálózati driver: lehetővé teszi a konténerek közötti biztonságos kommunikációt
+    # és a belső DNS-alapú névfeloldást a Swarm klaszteren belül
     driver: overlay
 
+# TARTÓS TÁROLÓK (VOLUME-OK) DEFINÍCIÓJA
 volumes:
+  # Névvel ellátott volume az adatbázis fájljainak megőrzéséhez
   db_data:
 
+# TITKOSÍTOTT ADATOK (SECRETS) DEFINÍCIÓJA
 secrets:
   db_password:
+    # Jelzi a Swarmnak, hogy a secretet már előzetesen, kívülről hoztuk létre
+    # (docker secret create db_password)
     external: true
