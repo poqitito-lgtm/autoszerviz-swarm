@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-cd ~/autoszerviz-swarm
+cd "$(dirname "$0")"
 export DOCKER_HOST=unix:///var/run/docker.sock
 
 # 1. Swarm inicializálása csak akkor, ha még nem aktív
