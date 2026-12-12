@@ -22,7 +22,7 @@ else
 fi
 
 echo "Stack telepítése..."
-docker stack deploy -c stack.yml autoszerviz
+docker stack deploy --detach=true -c stack.yml autoszerviz
 
 echo "Várakozás a szolgáltatások indulására..."
 while true; do
